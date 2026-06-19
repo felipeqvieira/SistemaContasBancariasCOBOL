@@ -1,0 +1,155 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. PROJETO6.
+       AUTHOR. FELIPE
+      * SIMULADOR LOCAL PARA TESTE DE LOGICA
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+      * SIMULANDO TABELA CLIENTES
+           SELECT ARQ-CLIENTES ASSIGN TO UT-S-CLIENTES.
+      * SIMULANDO TABELA TRANSACOES
+           SELECT ARQ-TRANSAC  ASSIGN TO UT-S-TRANSAC.
+      * SIMULANDO A TABELA ERROS_PROCESSAMENTO
+           SELECT ARQ-ERROS    ASSIGN TO UT-S-ERROS.
+      * SIMULANDO A ATUALIZACAO DOS CLIENTES
+           SELECT ARQ-NOVO-CLI ASSIGN TO UT-S-NOVOCLI.
+       DATA DIVISION.
+       FILE SECTION.
+       FD  ARQ-CLIENTES
+           LABEL RECORDS ARE STANDARD
+           RECORD CONTAINS 44 CHARACTERS
+           BLOCK CONTAINS 0 RECORDS.
+       01  REG-CLIENTE.
+           05 CLI-ID           PIC 9(05).
+           05 CLI-NOME         PIC X(30).
+           05 CLI-SALDO        PIC 9(09).
+       FD  ARQ-TRANSAC
+           LABEL RECORDS ARE STANDARD
+           RECORD CONTAINS 20 CHARACTERS
+           BLOCK CONTAINS 0 RECORDS.
+       01  REG-TRANSAC.
+           05 TRX-CLI-ID       PIC 9(05).
+           05 TRX-ID           PIC 9(05).
+           05 TRX-TIPO         PIC X(01).
+           05 TRX-VALOR        PIC 9(09).
+       FD  ARQ-NOVO-CLI
+           LABEL RECORDS ARE OMITTED
+           RECORD CONTAINS 44 CHARACTERS
+           BLOCK CONTAINS 0 RECORDS.
+       01  REG-NOVO-CLI        PIC X(44).
+       FD  ARQ-ERROS
+           LABEL RECORDS ARE OMITTED
+           RECORD CONTAINS 80 CHARACTERS
+           BLOCK CONTAINS 0 RECORDS.
+       01  REG-ERRO            PIC X(80).
+       WORKING-STORAGE SECTION.
+      * VARIAVEIS DE CONTROLE DE LEITURA
+       01  WS-EOF-CLI          PIC X(01) VALUE 'N'.
+       01  WS-EOF-TRX          PIC X(01) VALUE 'N'.
+      * ESTATISTICAS DO RELATORIO
+       01  WS-TOT-CLI-LIDOS    PIC 9(06) VALUE ZEROS.
+       01  WS-TOT-TRX-LIDAS    PIC 9(06) VALUE ZEROS.
+       01  WS-TOT-CREDITOS     PIC 9(06) VALUE ZEROS.
+       01  WS-TOT-DEBITOS      PIC 9(06) VALUE ZEROS.
+       01  WS-TOT-ERROS        PIC 9(06) VALUE ZEROS.
+      * VARIAVEIS AUXILIARES PARA FORMATACAO DE ERROS
+       01  WS-MENSAGEM-ERRO.
+           05 FILLER           PIC X(06) VALUE 'ERRO: '.
+           05 WS-DESC-ERRO   PIC X(35) VALUE SPACES.
+           05 FILLER           PIC X(06) VALUE ' - ID '.
+           05 WS-ERRO-ID       PIC 9(05) VALUE ZEROS.
+           05 FILLER           PIC X(28) VALUE SPACES.
+       PROCEDURE DIVISION.
+       0000-PRINCIPAL.
+      * MATCH/MERGE E REGRAS DE NEGOCIO
+           PERFORM 1000-INICIALIZAR.
+           PERFORM 2000-PROCESSAR UNTIL WS-EOF-CLI = 'S'
+                                    AND WS-EOF-TRX = 'S'.
+           PERFORM 3000-FINALIZAR.
+           STOP RUN.
+       1000-INICIALIZAR.
+           OPEN INPUT  ARQ-CLIENTES
+                       ARQ-TRANSAC.
+           OPEN OUTPUT ARQ-NOVO-CLI
+                       ARQ-ERROS.
+           PERFORM 7000-LER-CLIENTE.
+           PERFORM 7100-LER-TRANSAC.
+       2000-PROCESSAR.
+      * COMPARA AS CHAVES E DIRECIONA O FLUXO
+           IF CLI-ID < TRX-CLI-ID
+              PERFORM 2100-TRATA-CLIENTE
+           ELSE
+              IF CLI-ID = TRX-CLI-ID
+                 PERFORM 2200-TRATA-TRANSACAO
+              ELSE
+                 PERFORM 2300-TRATA-ORFAO.
+       2100-TRATA-CLIENTE.
+      * NOME OBRIGATORIO / ATUALIZACAO DO SALDO
+           IF CLI-NOME = SPACES
+              MOVE 'NOME OBRIGATORIO             ' TO WS-DESC-ERRO
+              MOVE CLI-ID TO WS-ERRO-ID
+              PERFORM 8000-GRAVAR-ERRO
+           ELSE
+              WRITE REG-NOVO-CLI FROM REG-CLIENTE.
+           ADD 1 TO WS-TOT-CLI-LIDOS.
+           PERFORM 7000-LER-CLIENTE.
+       2200-TRATA-TRANSACAO.
+      * VALOR ZERADO, TIPO INVALIDO E SALDO
+           ADD 1 TO WS-TOT-TRX-LIDAS.
+           IF TRX-VALOR = ZEROS
+              MOVE 'VALOR DE TRANSACAO INVALIDO  ' TO WS-DESC-ERRO
+              MOVE TRX-CLI-ID TO WS-ERRO-ID
+              PERFORM 8000-GRAVAR-ERRO
+           ELSE
+              IF TRX-TIPO = 'C'
+                 ADD TRX-VALOR TO CLI-SALDO
+                 ADD 1 TO WS-TOT-CREDITOS
+              ELSE
+                 IF TRX-TIPO = 'D'
+                    PERFORM 2250-TRATA-DEBITO
+                 ELSE
+                    MOVE 'TIPO DE TRANSACAO INVALIDO         '
+                      TO WS-DESC-ERRO
+                    MOVE TRX-CLI-ID TO WS-ERRO-ID
+                    PERFORM 8000-GRAVAR-ERRO.
+           PERFORM 7100-LER-TRANSAC.
+       2250-TRATA-DEBITO.
+           IF CLI-SALDO < TRX-VALOR
+              MOVE 'SALDO INSUFICIENTE         ' TO WS-DESC-ERRO
+              MOVE TRX-CLI-ID TO WS-ERRO-ID
+              PERFORM 8000-GRAVAR-ERRO
+           ELSE
+              SUBTRACT TRX-VALOR FROM CLI-SALDO
+              ADD 1 TO WS-TOT-DEBITOS.
+       2300-TRATA-ORFAO.
+      * CLIENTE INEXISTENTE
+           ADD 1 TO WS-TOT-TRX-LIDAS.
+           MOVE 'CLIENTE NAO ENCONTRADO        ' TO WS-DESC-ERRO.
+           MOVE TRX-CLI-ID TO WS-ERRO-ID.
+           PERFORM 8000-GRAVAR-ERRO.
+           PERFORM 7100-LER-TRANSAC.
+       3000-FINALIZAR.
+           CLOSE ARQ-CLIENTES
+                 ARQ-TRANSAC
+                 ARQ-NOVO-CLI
+                 ARQ-ERROS.
+           DISPLAY '****************************************'.
+           DISPLAY 'ESTATISTICAS DE PROCESSAMENTO           '.
+           DISPLAY '****************************************'.
+           DISPLAY 'CLIENTES PROCESSADOS.....: ' WS-TOT-CLI-LIDOS.
+           DISPLAY 'TRANSACOES PROCESSADAS...: ' WS-TOT-TRX-LIDAS.
+           DISPLAY 'CREDITOS PROCESSADOS.....: ' WS-TOT-CREDITOS.
+           DISPLAY 'DEBITOS PROCESSADOS......: ' WS-TOT-DEBITOS.
+           DISPLAY 'ERROS ENCONTRADOS........: ' WS-TOT-ERROS.
+           DISPLAY 'FIM DO PROCESSAMENTO                    '.
+       7000-LER-CLIENTE.
+           READ ARQ-CLIENTES AT END
+                MOVE 'S' TO WS-EOF-CLI
+                MOVE 99999 TO CLI-ID.
+       7100-LER-TRANSAC.
+           READ ARQ-TRANSAC AT END
+                MOVE 'S' TO WS-EOF-TRX
+                MOVE 99999 TO TRX-CLI-ID.
+       8000-GRAVAR-ERRO.
+           ADD 1 TO WS-TOT-ERROS.
+           WRITE REG-ERRO FROM WS-MENSAGEM-ERRO.
